@@ -187,7 +187,22 @@ assign alu_out = alu_out_reg;
 
 ---
 
-## Execute State Parameter (Line 26)
+## Wide Product for MUL (Lines 25-26)
+
+```systemverilog
+wire [15:0] mul_wide = {8'b0, rs} * {8'b0, rt};
+```
+
+**What it does:** Computes the full 16-bit product of two 8-bit operands.
+
+**Why:** An 8-bit × 8-bit multiply can need up to 16 bits (255 × 255 = 65025).
+Keeping the full product lets the ALU *detect* overflow: if any of the upper 8
+bits (`mul_wide[15:8]`) are set, the true answer doesn't fit in 8 bits, and MUL
+saturates to 255 instead of silently wrapping.
+
+---
+
+## Execute State Parameter (Line 29)
 
 ```systemverilog
 localparam EXECUTE = 3'b101;
@@ -199,7 +214,7 @@ localparam EXECUTE = 3'b101;
 
 ---
 
-## The Always Block (Lines 28-52)
+## The Always Block (Lines 31-56)
 
 ```systemverilog
 always @(posedge clock) begin
@@ -223,7 +238,7 @@ clock:  ___/▔▔▔\___/▔▔▔\___/▔▔▔\___
 
 ---
 
-### Reset Logic (Lines 29-30)
+### Reset Logic (Lines 32-33)
 
 ```systemverilog
 if (reset) begin
@@ -244,7 +259,7 @@ end
 
 ---
 
-### Enable Check (Line 31)
+### Enable Check (Line 34)
 
 ```systemverilog
 end else if (enable) begin
@@ -256,7 +271,7 @@ end else if (enable) begin
 
 ---
 
-### State Check (Line 33)
+### State Check (Line 36)
 
 ```systemverilog
 if (core_state == EXECUTE) begin
@@ -264,21 +279,23 @@ if (core_state == EXECUTE) begin
 
 **What it does:** Only compute during the EXECUTE pipeline stage.
 
-**Pipeline stages might be:**
+**Pipeline stages (canonical encoding, produced by the scheduler):**
 ```
-000 = FETCH
-001 = DECODE
-010 = ...
+000 = IDLE
+001 = FETCH
+010 = DECODE
+011 = REQUEST
+100 = WAIT
 101 = EXECUTE  ← ALU active here
-110 = WRITEBACK
-...
+110 = UPDATE
+111 = DONE
 ```
 
 ---
 
-### Mode Selection (Lines 34-49)
+### Mode Selection (Lines 37-53)
 
-#### Comparison Mode (Lines 34-40)
+#### Comparison Mode (Lines 37-43)
 
 ```systemverilog
 if (decoded_alu_output_selector == 1'b1) begin
@@ -308,15 +325,16 @@ alu_out_reg = { 5'b0,     (rs < rt),  (rs == rt), (rs > rt) }
 
 ---
 
-#### Arithmetic Mode (Lines 41-48)
+#### Arithmetic Mode (Lines 44-53)
 
 ```systemverilog
 end else begin
     case (decoded_alu_arithmetic_selector)
         ADD: alu_out_reg <= rs + rt;
         SUB: alu_out_reg <= rs - rt;
-        MUL: alu_out_reg <= rs * rt;
-        DIV: alu_out_reg <= rs / rt;
+        MUL: alu_out_reg <= mul_wide[15:8] ? 8'hFF : mul_wide[7:0];
+        DIV: alu_out_reg <= (rt == 8'd0) ? 8'hFF : rs / rt;
+        default: alu_out_reg <= 8'bx;
     endcase
 end
 ```
@@ -330,13 +348,21 @@ end
 | `10` (MUL) | `rs * rt` | 10 × 3 = 30 |
 | `11` (DIV) | `rs / rt` | 10 ÷ 3 = 3 (integer) |
 
-**Note on overflow:** These are 8-bit operations. `200 + 100 = 44` (wraps around at 256).
+**Note on overflow:** These are 8-bit unsigned operations. ADD and SUB wrap
+around at 256: `200 + 100 = 44`, `3 - 5 = 254`. MUL is different: it
+**saturates** — `20 × 20 = 400` doesn't fit, so the result is clamped to `255`
+(see `mul_wide` above).
 
-**Note on division:** Integer division only. `10 / 3 = 3`, not 3.33.
+**Note on division:** Integer division only. `10 / 3 = 3`, not 3.33. Division
+by zero is defined as `255` (all ones, the same convention RISC-V uses) so an
+`X` never leaks into the register file.
+
+**The `default` arm** can never be reached (a 2-bit selector only has four
+values, all covered); it's there so synthesis tools don't infer a latch.
 
 ---
 
-## Module End (Line 54)
+## Module End (Line 58)
 
 ```systemverilog
 endmodule
@@ -413,5 +439,6 @@ rt[7:0]─┼─▶│  Mult/  │    │ MUX  │───▶alu_out_reg─┼�
 
 1. **Forgetting `<= ` vs `=`**: Use `<=` in sequential (clocked) logic
 2. **Missing `default` in case**: If selector has undefined value, behavior is undefined
-3. **Division by zero**: `rs / 0` is undefined - real hardware needs protection
+3. **Division by zero**: plain `rs / 0` produces `X` in simulation (and garbage in
+   silicon). This ALU guards it and returns `255` instead
 4. **Signed vs unsigned**: This ALU treats everything as unsigned. `-1` would be `255`

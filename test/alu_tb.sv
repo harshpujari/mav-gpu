@@ -147,6 +147,12 @@ module alu_tb;
         #10;
         check_result(8'd14, "DIV: 100 / 7");
 
+        // Test DIV by zero: defined as 255 (all ones), never X
+        rs = 8'd42;
+        rt = 8'd0;
+        #10;
+        check_result(8'd255, "DIV: 42 / 0 = 255");
+
         // ==========================================
         // Test Comparison Operations
         // ==========================================
