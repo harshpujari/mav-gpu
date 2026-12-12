@@ -47,7 +47,7 @@ localparam ADD = 2'b00,      // 00 in binary = ADD
                         ADD: alu_out_reg <= rs + rt;
                         SUB: alu_out_reg <= rs - rt;
                         MUL: alu_out_reg <= mul_wide[15:8] ? 8'hFF : mul_wide[7:0];  // saturate at 255 on overflow
-                        DIV: alu_out_reg <= rs / rt;
+                        DIV: alu_out_reg <= (rt == 8'd0) ? 8'hFF : rs / rt;   // divide-by-zero -> 255, never X
                         default: alu_out_reg <= 8'bx;
                     endcase
                 end

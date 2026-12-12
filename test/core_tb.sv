@@ -3,9 +3,10 @@
 
 // CORE TESTBENCH
 // Full end-to-end integration test: loads a tiny kernel into a mock program
-// memory, launches a block of 4 threads, and checks that each thread executed
-// the program (fetch -> decode -> regfile -> ALU -> store) and wrote its result
-// to its own slot in data memory.
+// memory, launches a block, and checks that each active thread executed the
+// program (fetch -> decode -> regfile -> ALU -> store) and wrote its result to
+// its own slot in data memory. Runs twice: a full block (4 lanes) and a
+// partial block (3 lanes, lane 3 masked off).
 //
 //   CONST R0, 5
 //   CONST R1, 3
@@ -185,7 +186,7 @@ module core_tb;
             guard = guard + 1;
         end
 
-        $display("\n--- Kernel finished (guard = %0d cycles) ---\n", guard);
+        $display("\n--- Full block finished (guard = %0d cycles) ---\n", guard);
 
         check_signal(done, 1, "core asserts done");
 
@@ -197,6 +198,34 @@ module core_tb;
 
         // Untouched memory stays zero
         check_signal(data_mem[4], 0, "data_mem[4] untouched = 0");
+
+        // ==========================================
+        // Partial block: 3 of 4 lanes active
+        // ==========================================
+        // The masked lane (3) never updates its next_pc, so the scheduler must
+        // take the block's PC from an active lane or the kernel never advances.
+        start = 0;
+        reset = 1;
+        thread_count = 3'd3;
+        for (k = 0; k < 256; k = k + 1) data_mem[k] = 8'd0;
+        #20;
+        reset = 0;
+        #10;
+        start = 1;
+
+        guard = 0;
+        while (done !== 1'b1 && guard < 1000) begin
+            #10;
+            guard = guard + 1;
+        end
+
+        $display("\n--- Partial block finished (guard = %0d cycles) ---\n", guard);
+
+        check_signal(done, 1, "partial block: core asserts done");
+        check_signal(data_mem[0], 8, "partial: thread 0 wrote 8");
+        check_signal(data_mem[1], 8, "partial: thread 1 wrote 8");
+        check_signal(data_mem[2], 8, "partial: thread 2 wrote 8");
+        check_signal(data_mem[3], 0, "partial: masked thread 3 untouched");
 
         // ==========================================
         // Summary
