@@ -24,6 +24,8 @@ CORE_SRC      = $(SRC_DIR)/core.sv $(SRC_DIR)/scheduler.sv $(SRC_DIR)/fetcher.sv
 CORE_TB       = $(TEST_DIR)/core_tb.sv
 CONTROLLER_SRC = $(SRC_DIR)/controller.sv
 CONTROLLER_TB  = $(TEST_DIR)/controller_tb.sv
+DISPATCHER_SRC = $(SRC_DIR)/dispatcher.sv
+DISPATCHER_TB  = $(TEST_DIR)/dispatcher_tb.sv
 
 # Output files
 ALU_OUT       = alu_tb.vvp
@@ -44,6 +46,8 @@ CORE_OUT      = core_tb.vvp
 CORE_VCD      = core_tb.vcd
 CONTROLLER_OUT = controller_tb.vvp
 CONTROLLER_VCD = controller_tb.vcd
+DISPATCHER_OUT = dispatcher_tb.vvp
+DISPATCHER_VCD = dispatcher_tb.vcd
 
 # Compiler flags
 IVERILOG = iverilog
@@ -51,7 +55,7 @@ IVFLAGS  = -g2012 -Wall
 VVP      = vvp
 
 # Default target - run all testbenches
-all: alu decoder registers pc fetcher lsu scheduler core controller
+all: alu decoder registers pc fetcher lsu scheduler core controller dispatcher
 
 # Compile and run ALU testbench
 alu: $(ALU_OUT)
@@ -116,6 +120,13 @@ controller: $(CONTROLLER_OUT)
 $(CONTROLLER_OUT): $(CONTROLLER_SRC) $(CONTROLLER_TB)
 	$(IVERILOG) $(IVFLAGS) -o $(CONTROLLER_OUT) $(CONTROLLER_TB) $(CONTROLLER_SRC)
 
+# Compile and run dispatcher testbench
+dispatcher: $(DISPATCHER_OUT)
+	$(VVP) $(DISPATCHER_OUT)
+
+$(DISPATCHER_OUT): $(DISPATCHER_SRC) $(DISPATCHER_TB)
+	$(IVERILOG) $(IVFLAGS) -o $(DISPATCHER_OUT) $(DISPATCHER_TB) $(DISPATCHER_SRC)
+
 # View waveforms (requires GTKWave)
 waves-alu: $(ALU_VCD)
 	gtkwave $(ALU_VCD) &
@@ -144,6 +155,9 @@ waves-core: $(CORE_VCD)
 waves-controller: $(CONTROLLER_VCD)
 	gtkwave $(CONTROLLER_VCD) &
 
+waves-dispatcher: $(DISPATCHER_VCD)
+	gtkwave $(DISPATCHER_VCD) &
+
 # Clean build artifacts
 clean:
 	rm -f *.vvp *.vcd
@@ -161,6 +175,7 @@ help:
 	@echo "  scheduler       - Compile and run scheduler testbench"
 	@echo "  core            - Compile and run core integration testbench"
 	@echo "  controller      - Compile and run memory controller testbench"
+	@echo "  dispatcher      - Compile and run dispatcher testbench"
 	@echo "  waves-alu       - Open ALU waveform viewer (requires GTKWave)"
 	@echo "  waves-decoder   - Open decoder waveform viewer (requires GTKWave)"
 	@echo "  waves-registers - Open register file waveform viewer (requires GTKWave)"
@@ -170,7 +185,8 @@ help:
 	@echo "  waves-scheduler - Open scheduler waveform viewer (requires GTKWave)"
 	@echo "  waves-core      - Open core waveform viewer (requires GTKWave)"
 	@echo "  waves-controller - Open controller waveform viewer (requires GTKWave)"
+	@echo "  waves-dispatcher - Open dispatcher waveform viewer (requires GTKWave)"
 	@echo "  clean           - Remove build artifacts"
 	@echo "  help            - Show this help message"
 
-.PHONY: all alu decoder registers pc fetcher lsu scheduler core controller waves-alu waves-decoder waves-registers waves-pc waves-fetcher waves-lsu waves-scheduler waves-core waves-controller clean help
+.PHONY: all alu decoder registers pc fetcher lsu scheduler core controller dispatcher waves-alu waves-decoder waves-registers waves-pc waves-fetcher waves-lsu waves-scheduler waves-core waves-controller waves-dispatcher clean help
