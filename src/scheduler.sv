@@ -13,7 +13,9 @@
 //   WAIT  : waits for every thread's LSU to finish any memory traffic
 //
 // All threads in the block are assumed to share control flow, so a single
-// `current_pc` is kept and refreshed from the threads' `next_pc` in UPDATE.
+// `current_pc` is kept and refreshed from lane 0's `next_pc` in UPDATE. Lane 0
+// is the only lane guaranteed to be active (any launched block has at least one
+// thread); masked-off lanes never advance their PC.
 module scheduler #(
     parameter THREADS_PER_BLOCK = 4
 ) (
@@ -107,8 +109,10 @@ module scheduler #(
                         core_state <= DONE;
                         done       <= 1'b1;
                     end else begin
-                        // Advance PC (threads assumed convergent) and loop
-                        current_pc <= next_pc[THREADS_PER_BLOCK-1];
+                        // Advance PC (threads assumed convergent) and loop.
+                        // Lane 0 is always active, so its next_pc is valid
+                        // even for a partial block.
+                        current_pc <= next_pc[0];
                         core_state <= FETCH;
                     end
                 end

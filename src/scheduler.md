@@ -35,7 +35,7 @@ single signal that gates the fetcher, decoder, register file, ALU, LSU and PC.
 - `WAIT` waits for every thread's LSU to finish any memory traffic.
 
 All threads in the block are assumed to share control flow, so a **single**
-`current_pc` is kept and refreshed from the threads' `next_pc` in UPDATE.
+`current_pc` is kept and refreshed from **lane 0's** `next_pc` in UPDATE.
 
 ---
 
@@ -50,7 +50,7 @@ boilerplate.
 
 ---
 
-## Module Declaration (Lines 17-19)
+## Module Declaration (Lines 19-21)
 
 ```systemverilog
 module scheduler #(
@@ -68,7 +68,7 @@ This parameter sizes the `lsu_state` and `next_pc` input arrays.
 
 ## Input / Output Ports
 
-### Clock and Launch (Lines 20-22)
+### Clock and Launch (Lines 22-24)
 
 ```systemverilog
 input  wire clock,
@@ -84,7 +84,7 @@ input  wire start,
 
 ---
 
-### Decoder Signals (Lines 25-27)
+### Decoder Signals (Lines 27-29)
 
 ```systemverilog
 input  wire decoded_mem_read_enable,    // (informational) this is a LDR
@@ -98,7 +98,7 @@ decides *when memory is done* by watching `lsu_state`, not these flags.
 
 ---
 
-### Fetcher Status (Line 30)
+### Fetcher Status (Line 32)
 
 ```systemverilog
 input  wire fetcher_done,
@@ -109,7 +109,7 @@ what releases the FETCH stall.
 
 ---
 
-### Per-Thread LSU Status (Line 33)
+### Per-Thread LSU Status (Line 35)
 
 ```systemverilog
 input  wire [1:0] lsu_state [THREADS_PER_BLOCK-1:0],
@@ -123,7 +123,7 @@ element is 2 bits wide (`[1:0]`), and there are `N` elements (`[N-1:0]`).
 
 ---
 
-### Program Counter (Lines 36-37)
+### Program Counter (Lines 38-39)
 
 ```systemverilog
 input  wire [7:0] next_pc [THREADS_PER_BLOCK-1:0],
@@ -140,7 +140,7 @@ The scheduler **owns** the program counter; the per-thread `pc` modules only
 
 ---
 
-### Outputs (Lines 40-41)
+### Outputs (Lines 42-43)
 
 ```systemverilog
 output reg  [2:0] core_state,
@@ -154,7 +154,7 @@ output reg        done
 
 ---
 
-## Pipeline Encoding (Lines 44-52)
+## Pipeline Encoding (Lines 46-54)
 
 ```systemverilog
 localparam IDLE    = 3'b000,
@@ -172,7 +172,7 @@ these codes are actually *produced*; everywhere else they are consumed.
 
 ---
 
-## LSU Busy States (Lines 54-56)
+## LSU Busy States (Lines 56-58)
 
 ```systemverilog
 localparam LSU_REQUESTING = 2'b01,
@@ -184,7 +184,7 @@ mean "not busy".) These must match the encoding in `lsu.sv`.
 
 ---
 
-## Scratch Variables (Lines 58-59)
+## Scratch Variables (Lines 60-61)
 
 ```systemverilog
 integer i;
@@ -196,9 +196,9 @@ reg     any_lsu_busy;
 
 ---
 
-## The Always Block (Lines 61-121)
+## The Always Block (Lines 63-125)
 
-### Reset Logic (Lines 62-65)
+### Reset Logic (Lines 64-67)
 
 ```systemverilog
 if (reset) begin
@@ -212,7 +212,7 @@ Start parked in IDLE at PC 0, not done.
 
 ---
 
-### State: IDLE (Lines 68-71)
+### State: IDLE (Lines 70-73)
 
 ```systemverilog
 IDLE: begin
@@ -224,7 +224,7 @@ Wait for the dispatcher's `start`, then begin the first fetch.
 
 ---
 
-### State: FETCH (Lines 73-76)
+### State: FETCH (Lines 75-78)
 
 ```systemverilog
 FETCH: begin
@@ -237,7 +237,7 @@ ready, then advance to DECODE.
 
 ---
 
-### State: DECODE (Lines 78-81)
+### State: DECODE (Lines 80-83)
 
 ```systemverilog
 DECODE: begin
@@ -250,7 +250,7 @@ the next cycle. Unconditional advance.
 
 ---
 
-### State: REQUEST (Lines 83-86)
+### State: REQUEST (Lines 85-88)
 
 ```systemverilog
 REQUEST: begin
@@ -263,7 +263,7 @@ memory op. Unconditional advance to WAIT.
 
 ---
 
-### State: WAIT (Lines 88-97)
+### State: WAIT (Lines 90-99)
 
 ```systemverilog
 WAIT: begin
@@ -290,7 +290,7 @@ and WAIT passes through in a single cycle.
 
 ---
 
-### State: EXECUTE (Lines 99-102)
+### State: EXECUTE (Lines 101-104)
 
 ```systemverilog
 EXECUTE: begin
@@ -302,7 +302,7 @@ The ALU result / loaded data is now available. Advance to writeback.
 
 ---
 
-### State: UPDATE (Lines 104-114)
+### State: UPDATE (Lines 106-118)
 
 ```systemverilog
 UPDATE: begin
@@ -310,7 +310,9 @@ UPDATE: begin
         core_state <= DONE;
         done       <= 1'b1;
     end else begin
-        current_pc <= next_pc[THREADS_PER_BLOCK-1];
+        // Lane 0 is always active, so its next_pc is valid
+        // even for a partial block.
+        current_pc <= next_pc[0];
         core_state <= FETCH;
     end
 end
@@ -321,15 +323,17 @@ The branch point of the whole FSM:
 | Condition       | Action                                                    |
 |-----------------|-----------------------------------------------------------|
 | `decoded_ret`   | block is finished → go to DONE, raise `done`              |
-| otherwise       | latch `current_pc = next_pc[last thread]`, loop to FETCH  |
+| otherwise       | latch `current_pc = next_pc[0]` (lane 0), loop to FETCH   |
 
-**Why `next_pc[THREADS_PER_BLOCK-1]`?** All threads are assumed to share control
-flow (convergent), so any thread's next PC is fine — the last one is picked by
-convention. (See Gotcha #3 for the partial-block caveat.)
+**Why `next_pc[0]`?** All threads are assumed to share control flow
+(convergent), so any *active* thread's next PC is fine. But a masked-off lane
+(`enable = 0`) never computes a new PC — its `next_pc` stays at 0. Lane 0 is the
+only lane guaranteed to be active (a launched block always has at least one
+thread), so it is the safe choice. (See Gotcha #3.)
 
 ---
 
-### State: DONE (Lines 116-118)
+### State: DONE (Lines 120-122)
 
 ```systemverilog
 DONE: begin
@@ -393,10 +397,12 @@ REQUESTING/WAITING.
    so the scheduler waits for the LSUs to actually report done rather than
    assuming a fixed number of cycles.
 
-3. **`next_pc[THREADS_PER_BLOCK-1]` assumes a full, convergent block.** If the
-   last lane is masked off (a partial block) it never advances its PC, so the
-   convergent-PC shortcut breaks. The current tests run full blocks; supporting
-   partial blocks cleanly would pick an *active* thread's `next_pc` instead.
+3. **Take the PC from an *active* lane.** Masked-off lanes never advance their
+   `next_pc`. An earlier version read `next_pc[THREADS_PER_BLOCK-1]` (the last
+   lane), so a partial block (e.g. 3 of 4 lanes) looped at PC 0 forever. Lane 0
+   is always active, so `next_pc[0]` is correct for any block size;
+   `core_tb` runs a partial block to guard this. Still assumes convergence:
+   true per-thread divergence would need a mask stack, not a single PC.
 
 4. **`DONE` is sticky.** Only `reset` leaves it. The dispatcher relies on this to
    detect completion before reusing the core.
