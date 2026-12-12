@@ -320,7 +320,9 @@ contents.
 
 2. **`enable = (i < thread_count)` is the SIMT mask.** It works because `i` is a
    generate constant. This is what lets a 4-lane core run a 3-element block
-   without the 4th lane corrupting memory.
+   without the 4th lane corrupting memory. A masked lane also never advances
+   its own `next_pc`, which is why the scheduler takes the block's PC from lane
+   0 (always active). `core_tb` runs both a full and a partial block.
 
 3. **Arrays everywhere.** `rs`, `rt`, `alu_out`, `lsu_out`, `lsu_state`,
    `next_pc`, and all the `data_mem_*` ports are per-thread unpacked arrays.
@@ -333,7 +335,7 @@ contents.
 5. **`done` is a pass-through.** It comes straight from the scheduler; the core
    adds no completion logic of its own.
 
-6. **The data-memory ports need an arbiter eventually.** Today each lane's
-   channel is answered directly by the testbench. With multiple cores sharing
-   real memory, a `controller` must arbitrate these — that is the next module to
-   build.
+6. **The data-memory ports need an arbiter.** In `core_tb` each lane's channel
+   is answered directly by the testbench. With multiple cores sharing real
+   memory, the `controller` (see `controller.md`) arbitrates these. Wiring cores
+   to controllers happens one level up, in `gpu.sv`, which is not built yet.

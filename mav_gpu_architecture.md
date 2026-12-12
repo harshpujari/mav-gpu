@@ -39,7 +39,7 @@ A minimal GPU in Verilog, built from scratch to learn how GPUs work.
 |              |                                                    |
 |              v                                                    |
 |  +------------------------+                                       |
-|  |        Cache           |                                       |
+|  |    Cache (planned)     |                                       |
 |  +------------------------+                                       |
 |              |                                                    |
 |              v                                                    |
@@ -58,6 +58,16 @@ A minimal GPU in Verilog, built from scratch to learn how GPUs work.
 |  +-------------------------+  +-------------------------+         |
 +------------------------------------------------------------------+
 ```
+
+### Build status
+
+| Status | Modules |
+|--------|---------|
+| Built and tested | ALU, register file, PC, decoder, fetcher, LSU, scheduler, core, memory controller |
+| Not built yet | Device control register, dispatcher, cache, `gpu.sv` top level |
+
+The component descriptions below explain how each block works in real GPUs.
+Where mav-gpu deliberately does something simpler, a **In mav-gpu** note says so.
 
 ## Execution Cycle (6 stages)
 
@@ -83,6 +93,8 @@ FETCH --> DECODE --> REQUEST --> WAIT --> EXECUTE --> UPDATE
 
 **Real use case:** Before running a shader on 64 pixels, the CPU writes `64` to the thread_count register. The GPU reads this value and knows to spawn 64 threads, one per pixel.
 
+**In mav-gpu:** not built yet.
+
 ---
 
 ### Dispatcher
@@ -98,6 +110,8 @@ FETCH --> DECODE --> REQUEST --> WAIT --> EXECUTE --> UPDATE
 - **Resource management:** Tracks which cores are available
 
 **Real use case:** With 64 threads and 2 cores (4 threads each), the dispatcher creates 16 blocks of 4 threads. It assigns blocks 0-7 to Core 0 and blocks 8-15 to Core 1, keeping both cores equally busy.
+
+**In mav-gpu:** not built yet. The core already exposes the handshake the dispatcher will use: `start`, `block_id`, `thread_count` in, `done` out.
 
 ---
 
@@ -131,6 +145,8 @@ FETCH --> DECODE --> REQUEST --> WAIT --> EXECUTE --> UPDATE
 
 **Real use case:** Thread 0 issues a memory load (takes 100 cycles). Instead of waiting, the scheduler runs Threads 1, 2, 3... By the time it cycles back to Thread 0, the data has arrived. Zero cycles wasted.
 
+**In mav-gpu:** the scheduler is much simpler. It does not pick between threads: every thread in the block runs the same instruction in lockstep, and the scheduler just walks that instruction through the 6 stages. When a load or store is in flight, the **whole block** stalls in WAIT until every thread's LSU finishes. There is no latency hiding yet.
+
 ---
 
 ### Fetcher (FET)
@@ -145,7 +161,9 @@ FETCH --> DECODE --> REQUEST --> WAIT --> EXECUTE --> UPDATE
 - **Pipelining:** Can fetch next instruction while current one executes
 - **Abstraction:** Hides memory latency from the rest of the pipeline
 
-**Real use case:** PC = 0x10, Fetcher sends read request to program memory address 0x10, receives 16-bit instruction `0x1234`, passes it to the decoder.
+**Real use case:** PC = 0x10, Fetcher sends read request to program memory address 0x10, receives 16-bit instruction `0x3123`, passes it to the decoder.
+
+**In mav-gpu:** nothing is pipelined. One instruction goes through all 6 stages before the next one is fetched.
 
 ---
 
@@ -161,7 +179,7 @@ FETCH --> DECODE --> REQUEST --> WAIT --> EXECUTE --> UPDATE
 - **Efficiency:** Compact instruction encoding saves memory
 - **Control:** Generates signals that drive ALU, registers, memory units
 
-**Real use case:** Instruction `0x1234` is decoded as: opcode=ADD, dest=R1, src1=R2, src2=R3. The decoder outputs control signals: ALU_op=ADD, write_reg=R1, read_reg1=R2, read_reg2=R3.
+**Real use case:** Instruction `0x3123` is split into `3 | 1 | 2 | 3` and decoded as: opcode=`0011` (ADD), dest=R1, src1=R2, src2=R3. The decoder outputs control signals: ALU_op=ADD, write_reg=R1, read_reg1=R2, read_reg2=R3.
 
 ---
 
@@ -169,7 +187,7 @@ FETCH --> DECODE --> REQUEST --> WAIT --> EXECUTE --> UPDATE
 
 **History:** The ALU concept was defined in von Neumann's 1945 "First Draft" report. The first single-chip ALU was the Intel 74181 (1970). Modern GPUs have hundreds of ALUs per chip.
 
-**What it does:** Performs arithmetic operations (ADD, SUB, MUL, DIV) and logical operations (AND, OR, comparison). Takes two inputs and produces one output based on the operation code.
+**What it does:** Performs arithmetic operations (ADD, SUB, MUL, DIV) and comparison (for CMP, which outputs N/Z/P flags). Takes two inputs and produces one output based on the operation code. Many real ALUs also do logic operations (AND, OR, XOR). mav-gpu's ISA has none.
 
 **Why it's needed:**
 - **Computation:** The actual "work" of the processor happens here
@@ -191,9 +209,9 @@ FETCH --> DECODE --> REQUEST --> WAIT --> EXECUTE --> UPDATE
 - **Memory access:** ALU computes, LSU moves data
 - **Address calculation:** May involve base + offset arithmetic
 - **Synchronization:** Manages memory request/response timing
-- **Coalescing:** Can combine multiple thread requests into one memory transaction
+- **Coalescing:** Can combine multiple thread requests into one memory transaction (not in mav-gpu: each thread's LSU sends its own request)
 
-**Real use case:** Thread executes `LDR R0, [R1]`. LSU takes address from R1 (say, 0x50), sends read request to memory, waits for response, writes returned data into R0.
+**Real use case:** Thread executes `LDR R0, R1`. LSU takes address from R1 (say, 0x50), sends read request to memory, waits for response, writes returned data into R0. In mav-gpu the address is just the value in `rs`; there is no base + offset.
 
 ---
 
@@ -201,15 +219,15 @@ FETCH --> DECODE --> REQUEST --> WAIT --> EXECUTE --> UPDATE
 
 **History:** The program counter was part of von Neumann's original architecture (1945). Also called Instruction Pointer (IP) in x86. It's the most fundamental register in any processor.
 
-**What it does:** Holds the memory address of the current/next instruction to execute. Normally increments by instruction size after each instruction. Branch instructions modify it to jump elsewhere.
+**What it does:** Holds the memory address of the current/next instruction to execute. Normally increments after each instruction. In mav-gpu, program memory holds one 16-bit instruction per address, so the PC increments by **1**. Branch instructions modify it to jump elsewhere.
 
 **Why it's needed:**
 - **Sequential execution:** Tracks where we are in the program
 - **Control flow:** Modified by branches to implement loops/conditionals
-- **Per-thread state:** Each thread has its own PC (threads can diverge)
+- **Per-thread state:** Each thread has its own PC, so in real GPUs threads can diverge. mav-gpu does not support divergence yet: the scheduler keeps a single PC per block (taken from lane 0) and assumes every thread follows the same path.
 - **Debugging:** Knowing the PC tells you exactly where execution is
 
-**Real use case:** PC=0x00, execute instruction, PC becomes 0x02. If that instruction was `BR 0x10`, PC becomes 0x10 instead, jumping to a different part of the program.
+**Real use case:** PC=0x00, execute instruction, PC becomes 0x01. If that instruction was a taken `BRnzp` to 0x10, PC becomes 0x10 instead, jumping to a different part of the program.
 
 ---
 
@@ -218,6 +236,8 @@ FETCH --> DECODE --> REQUEST --> WAIT --> EXECUTE --> UPDATE
 **History:** Register files evolved from single accumulators in early computers to multiple general-purpose registers (IBM System/360, 1964). GPUs have massive register files to support many threads.
 
 **What it does:** A small, fast memory array holding the working data for a thread. Typically 8-32 registers per thread. Supports reading two registers and writing one register per cycle.
+
+**In mav-gpu:** 16 8-bit registers per thread. R0-R12 are general purpose. R13 = `%blockIdx`, R14 = `%blockDim` and R15 = `%threadIdx` are read-only.
 
 **Why it's needed:**
 - **Speed:** Registers are the fastest storage (single-cycle access)
@@ -248,7 +268,9 @@ R0 = R3 + R2       ; R0 = b + c*d (reusing R0)
 - **Locality:** Programs often reuse data (spatial/temporal locality)
 - **Shared data:** Multiple threads accessing same data hit cache
 
-**Real use case:** Thread 0 loads texture pixel at address 0x100. It's cached. Threads 1-15 also need nearby pixels (0x101-0x10F). Cache serves them all instantly instead of 16 separate memory requests.
+**Real use case:** Thread 0 loads texture pixel at address 0x40. It's cached. Threads 1-15 also need nearby pixels (0x41-0x4F). Cache serves them all instantly instead of 16 separate memory requests.
+
+**In mav-gpu:** not built yet (shown as "planned" in the diagram).
 
 ---
 
@@ -266,6 +288,8 @@ R0 = R3 + R2       ; R0 = b + c*d (reusing R0)
 
 **Real use case:** Core 0 and Core 1 both request data simultaneously. The memory controller queues the requests, sends them to DRAM respecting timing constraints, and routes responses back to the correct cores.
 
+**In mav-gpu:** `controller.sv` only does the arbitration part. Each channel serves the lowest-numbered waiting requester, one request at a time. There is no reordering, DRAM timing or refresh.
+
 ---
 
 ### Program Memory
@@ -280,7 +304,7 @@ R0 = R3 + R2       ; R0 = b + c*d (reusing R0)
 - **Read-only:** Instructions don't change during execution
 - **Shared:** All threads read from the same program memory
 
-**Real use case:** A pixel shader compiled to 20 instructions is loaded into program memory at addresses 0x00-0x28. All 64 threads fetch and execute these same instructions (with different data).
+**Real use case:** A pixel shader compiled to 20 instructions is loaded into program memory at addresses 0x00-0x13 (one instruction per address). All 64 threads fetch and execute these same instructions (with different data).
 
 ---
 
@@ -296,7 +320,7 @@ R0 = R3 + R2       ; R0 = b + c*d (reusing R0)
 - **Working space:** Large arrays that don't fit in registers
 - **Thread communication:** Shared memory for thread cooperation
 
-**Real use case:** Input texture at addresses 0x000-0x0FF. Output framebuffer at addresses 0x100-0x1FF. Each thread loads a pixel from input, processes it, stores result to output.
+**Real use case:** Input texture at addresses 0x00-0x7F. Output framebuffer at addresses 0x80-0xFF (mav-gpu's data memory has 8-bit addresses, so 256 bytes in total). Each thread loads a pixel from input, processes it, stores result to output.
 
 ---
 
@@ -312,7 +336,7 @@ R0 = R3 + R2       ; R0 = b + c*d (reusing R0)
 
 ### DECODE Stage
 
-**What happens:** The raw instruction bits are parsed. Opcode is extracted, register numbers are identified, immediate values are sign-extended, and control signals are generated.
+**What happens:** The raw instruction bits are parsed. Opcode is extracted, register numbers are identified, the 8-bit immediate is taken as-is (mav-gpu does no sign extension), and control signals are generated.
 
 **Why it's a separate stage:** Decoding is combinational logic that takes time. Separating it allows pipelining.
 
@@ -320,7 +344,7 @@ R0 = R3 + R2       ; R0 = b + c*d (reusing R0)
 
 ### REQUEST Stage
 
-**What happens:** If the instruction needs memory (LDR/STR), the LSU calculates the address and sends a request to the memory system. For ALU operations, operands are read from registers.
+**What happens:** Every thread reads its source registers (`rs`, `rt`) from its register file. If the instruction is LDR/STR, the LSU is armed. It sends its request on the next cycle, using the value of `rs` as the address.
 
 **Why it's a separate stage:** Sets up everything needed for execution. Memory requests are initiated early to hide latency.
 
@@ -328,7 +352,7 @@ R0 = R3 + R2       ; R0 = b + c*d (reusing R0)
 
 ### WAIT Stage
 
-**What happens:** For memory operations, we wait for data to return from cache/memory. For ALU operations, this may be a pass-through or used for multi-cycle operations (like division).
+**What happens:** For memory operations, we wait for data to return from cache/memory. The block stays here until every thread's LSU is done. For non-memory instructions WAIT lasts a single cycle; in mav-gpu every ALU operation, including DIV, finishes in one cycle.
 
 **Why it's a separate stage:** Memory latency is variable and unpredictable. This stage absorbs that variability.
 
@@ -336,14 +360,14 @@ R0 = R3 + R2       ; R0 = b + c*d (reusing R0)
 
 ### EXECUTE Stage
 
-**What happens:** The ALU performs the actual computation, or the memory data becomes available. The result is produced and ready to be stored.
+**What happens:** The ALU performs the actual computation, or the memory data becomes available. Each thread's PC unit also computes `next_pc` (PC + 1, or the branch target). The result is produced and ready to be stored.
 
 **Why it's a separate stage:** This is where the actual work happens. Keeping it separate allows clear timing.
 ---
 
 ### UPDATE Stage
 
-**What happens:** Results are written back to the register file. The PC is updated (incremented, or set to branch target). Thread state is updated for the next cycle.
+**What happens:** Results are written back to the register file, and a CMP result is latched into the NZP flags. The scheduler copies `next_pc` into the block's `current_pc` (or moves to DONE on RET).
 
 **Why it's a separate stage:** Ensures clean state transitions. All writes happen at the same time, avoiding hazards.
 
@@ -352,18 +376,23 @@ R0 = R3 + R2       ; R0 = b + c*d (reusing R0)
 ## ISA (11 Instructions)
 
 ```
-NOP    - Do nothing, will be used to wait for something (memory, other threads)
-BRnzp  - Branch if condition matches
-CMP    - Compare two registers
-ADD    - Add
-SUB    - Subtract
-MUL    - Multiply
-DIV    - Divide
-LDR    - Load from memory
-STR    - Store to memory
-CONST  - Load constant
-RET    - End thread
+Opcode  Syntax              Meaning
+0000    NOP                 Do nothing
+0001    BRnzp  imm8         Branch to imm8 if (NZP & nzp-mask) != 0
+0010    CMP    rs, rt       Set NZP flags from rs vs rt (unsigned)
+0011    ADD    rd, rs, rt   rd = rs + rt
+0100    SUB    rd, rs, rt   rd = rs - rt
+0101    MUL    rd, rs, rt   rd = rs * rt   (saturates at 255)
+0110    DIV    rd, rs, rt   rd = rs / rt   (rt = 0 gives 255)
+0111    LDR    rd, rs       rd = mem[rs]
+1000    STR    rs, rt       mem[rs] = rt   (address first, then value)
+1001    CONST  rd, imm8     rd = imm8
+1111    RET                 End the block
 ```
+
+**Encoding (16 bits):** `[15:12]` opcode, `[11:8]` rd, `[7:4]` rs, `[3:0]` rt.
+`imm8` is `[7:0]` (it overlaps rs/rt). For BRnzp the condition mask is `[11:9]`.
+All values are 8-bit unsigned.
 
 ## Instruction Details
 
@@ -374,12 +403,12 @@ RET    - End thread
 **What it does:** Consumes one clock cycle without changing any registers, memory, or flags. The processor simply advances to the next instruction.
 
 **Why it's needed:**
-- **Timing/Synchronization:** Wait for memory operations or other threads to complete
-- **Pipeline stalls:** Fill pipeline bubbles when data dependencies exist
+- **Timing/Synchronization:** In some designs, wait for memory operations or other threads to complete
+- **Pipeline stalls:** Fill pipeline bubbles when data dependencies exist (in pipelined CPUs)
 - **Alignment:** Pad code to memory boundaries for performance
 - **Debugging:** Replace instructions temporarily without changing code layout
 
-**Real use case:** In a GPU, when Thread 0 requests data from memory (which takes multiple cycles), it executes NOPs while waiting for the data to arrive, allowing other threads to continue working.
+**Real use case:** Padding or placeholder code: reserve a slot in a kernel to patch later without shifting every branch target. mav-gpu never *needs* NOPs to wait for memory, because the hardware stalls in the WAIT stage on its own.
 
 ---
 
@@ -387,19 +416,23 @@ RET    - End thread
 
 **History:** Conditional branching dates back to the 1940s with ENIAC and was formalized in the von Neumann architecture. The "nzp" notation (negative/zero/positive) comes from the LC-3 educational architecture, making conditions explicit in the instruction name.
 
-**What it does:** Checks condition codes (set by a previous CMP instruction) and jumps to a target address if the specified condition matches. The "nzp" bits specify which conditions trigger the branch:
-- n = negative (result < 0)
-- z = zero (result == 0)
-- p = positive (result > 0)
+**What it does:** Checks condition codes (set by a previous CMP instruction) and jumps to an absolute 8-bit target address if the specified condition matches. The "nzp" bits specify which conditions trigger the branch:
+- n = negative (rs < rt)
+- z = zero (rs == rt)
+- p = positive (rs > rt)
+
+**Note:** the NZP flags reset to `000`, so a branch that runs before any CMP is never taken, even `BRnzp`.
 
 **Why it's needed:** Enables control flow - if statements, loops, and function calls. Without branching, programs would only execute linearly.
 
 **Real use case:**
 ```
-CMP R0, R1      ; Compare loop counter with limit
-BRnz LOOP_END   ; If counter <= 0, exit loop
+LOOP_START:
+CMP   R0, R1        ; Compare loop counter (R0) with limit (R1)
+BRzp  LOOP_END      ; If R0 >= R1, exit the loop
 ; ... loop body ...
-BR LOOP_START   ; Jump back to start
+BRnzp LOOP_START    ; Always taken (a CMP just set one of N/Z/P)
+LOOP_END:
 ```
 
 ---
@@ -408,7 +441,7 @@ BR LOOP_START   ; Jump back to start
 
 **History:** Compare instructions emerged in early computers like the IBM 704 (1954). They evolved from subtract operations - comparing is essentially subtracting and checking the result without storing it.
 
-**What it does:** Subtracts the second operand from the first and sets condition codes (negative, zero, positive) based on the result. The actual subtraction result is discarded.
+**What it does:** Compares the first operand with the second and sets condition codes (negative, zero, positive), as if it had computed `rs - rt`. No register is written. mav-gpu compares the values as unsigned numbers.
 
 **Why it's needed:** Separates comparison from arithmetic. You can compare values without modifying them, then use BRnzp to act on the result.
 
@@ -425,7 +458,7 @@ BRz EQUAL       ; If zero flag set (R0-R1=0), they're equal
 
 **History:** Addition is fundamental to computing - Charles Babbage's Analytical Engine (1837) could add. Binary addition circuits (adders) were among the first digital logic circuits built.
 
-**What it does:** Adds two values (registers or register + immediate) and stores the result in a destination register.
+**What it does:** Adds two registers and stores the result in a destination register. There is no add-immediate form; load the constant into a register with CONST first. The result wraps at 256.
 
 **Why it's needed:** Core arithmetic operation. Used for:
 - Mathematical calculations
@@ -435,8 +468,9 @@ BRz EQUAL       ; If zero flag set (R0-R1=0), they're equal
 
 **Real use case:** In GPU shader code calculating pixel position:
 ```
-ADD R2, R0, R1   ; R2 = base_address + offset
-ADD R3, R3, 1    ; Increment loop counter
+ADD   R2, R0, R1   ; R2 = base_address + offset
+CONST R4, 1
+ADD   R3, R3, R4   ; Increment loop counter
 ```
 
 ---
@@ -450,8 +484,9 @@ ADD R3, R3, 1    ; Increment loop counter
 **Why it's needed:**
 - Distance/difference calculations
 - Countdown loops
-- Negative number handling
 - Comparison (CMP is often SUB that discards the result)
+
+Values are unsigned, so a negative result wraps around: `3 - 5 = 254`.
 
 **Real use case:** Calculating distance between two vertices:
 ```
@@ -465,7 +500,7 @@ MUL R2, R2, R2   ; R2 = (difference)^2
 
 **History:** Hardware multiplication was a luxury in early computers - the EDSAC (1949) took 5.4ms to multiply. Early microprocessors like the 8080 had no MUL instruction; you had to use repeated addition.
 
-**What it does:** Multiplies two values and stores the result. In simple implementations, may only keep the lower bits of the result.
+**What it does:** Multiplies two values and stores the result. Many simple implementations keep only the lower bits. mav-gpu instead **saturates**: if the product doesn't fit in 8 bits, the result is 255.
 
 **Why it's needed:** Essential for:
 - Graphics transformations (scaling, rotation matrices)
@@ -493,13 +528,15 @@ MUL R0, R0, R1   ; position = position * 2
 - Converting coordinate systems
 - Calculating ratios
 
-**Real use case:** Normalizing a color value:
+**Real use case:** Averaging two values (integer result):
 ```
-CONST R1, 255    ; Max color value
-DIV R0, R0, R1   ; Normalize to 0.0-1.0 range
+ADD   R2, R0, R1   ; R2 = a + b
+CONST R3, 2
+DIV   R2, R2, R3   ; R2 = (a + b) / 2
 ```
+mav-gpu has no floating point, so DIV always rounds down: `7 / 2 = 3`. Dividing by zero gives 255.
 
-**Note:** Division is slow (often 10-40 cycles vs 1-4 for multiply), so GPUs often use reciprocal multiplication instead.
+**Note:** Division is slow in real hardware (often 10-40 cycles vs 1-4 for multiply), so GPUs often use reciprocal multiplication instead. mav-gpu's DIV takes one cycle, which is a simulation simplification.
 
 ---
 
@@ -513,9 +550,9 @@ DIV R0, R0, R1   ; Normalize to 0.0-1.0 range
 
 **Real use case:** Loading a pixel from a texture:
 ```
-CONST R1, 0x100  ; Texture base address
-ADD R1, R1, R0   ; Add pixel offset
-LDR R2, R1       ; Load pixel value into R2
+CONST R1, 0x40   ; Texture base address
+ADD   R1, R1, R15 ; Add pixel offset (R15 = threadIdx)
+LDR   R2, R1      ; R2 = mem[R1]
 ```
 
 ---
@@ -534,7 +571,7 @@ LDR R2, R1       ; Load pixel value into R2
 **Real use case:** Writing a computed pixel to the framebuffer:
 ```
 ; R0 = pixel address, R1 = color value
-STR R1, R0       ; Write color to framebuffer
+STR R0, R1       ; mem[R0] = R1 (address register first)
 ```
 
 ---
@@ -547,7 +584,7 @@ STR R1, R0       ; Write color to framebuffer
 
 **Why it's needed:**
 - Initialize values (counters, addresses, constants)
-- Magic numbers (π, screen dimensions, masks)
+- Magic numbers (screen dimensions, masks; 8-bit integers only)
 - Setting up base addresses
 - Loop bounds
 
@@ -564,7 +601,7 @@ CONST R2, 0xFF   ; Bit mask for byte extraction
 
 **History:** Return instructions date to subroutine support in the 1950s. In GPU contexts, RET often means "end this thread's execution" rather than returning from a function.
 
-**What it does:** Signals that the current thread has finished executing. The thread's results are committed, and it no longer consumes execution resources.
+**What it does:** Signals that the current thread has finished executing. The thread's results are committed, and it no longer consumes execution resources. In mav-gpu every thread in a block shares one instruction stream, so RET ends the **whole block**. The scheduler moves to DONE and raises `done` for the dispatcher.
 
 **Why it's needed:**
 - Tells the scheduler this thread is done
@@ -575,6 +612,6 @@ CONST R2, 0xFF   ; Bit mask for byte extraction
 **Real use case:** End of a pixel shader:
 ```
 ; All computation done, result in R0
-STR R0, R7       ; Write final pixel to framebuffer
-RET              ; Thread complete, scheduler can reclaim slot
+STR R7, R0       ; mem[R7] = R0: write final pixel to framebuffer
+RET              ; Block complete; core raises done, dispatcher can reuse it
 ```
