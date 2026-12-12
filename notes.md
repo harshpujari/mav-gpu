@@ -121,7 +121,7 @@ Think about this scenario:
 
 <details>
 <summary>
-What is the usage of each componenet in arachitecture.md?
+What is the usage of each component in mav_gpu_architecture.md?
 </summary>
 
 ## 1. Device Control Register

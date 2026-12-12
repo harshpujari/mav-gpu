@@ -158,7 +158,7 @@ output reg  [PROGRAM_MEM_ADDR_BITS-1:0] next_pc
 | `current_pc` | input     | Where the thread is now (driven by the scheduler)      |
 | `next_pc`    | output    | Where the thread should be next cycle                  |
 
-**Why is `current_pc` an input?** This module computes `next_pc`, but the *current* PC is owned by the scheduler/core, which feeds it back in. This separation makes branch divergence possible (the core can choose which thread's PC to advance).
+**Why is `current_pc` an input?** This module computes `next_pc`, but the *current* PC is owned by the scheduler/core, which feeds it back in. This separation leaves room for branch divergence later (a smarter scheduler could choose which thread's PC to advance). Today mav-gpu does **not** support divergence: the scheduler keeps one PC per block and always takes lane 0's `next_pc`, assuming every thread follows the same path.
 
 ---
 
