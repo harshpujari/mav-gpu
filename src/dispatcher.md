@@ -242,9 +242,13 @@ When a running core reports `done`, count the block as finished and park the
 core. One cycle later the assign branch above sees it parked and, if blocks
 remain, gives it the next one.
 
-**Why check `core_start[i]` too?** A parked core may still show the `done` left
-over from its last block, during the cycle its reset is applied. Only counting
-cores that are actually running stops that one block being counted twice.
+**Why check `core_start[i]` too?** Strictly, it's redundant: a core that isn't
+parked is always running, because `core_reset` and `core_start` are always
+flipped together. A parked core can still show the `done` left over from its
+last block during the cycle its reset is applied, but it takes the
+`if (core_reset[i])` branch above, so it never reaches this one. The check is a
+safety net that also states the intent: only a *running* core can finish a
+block.
 
 ---
 
