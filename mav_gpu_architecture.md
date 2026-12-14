@@ -63,8 +63,8 @@ A minimal GPU in Verilog, built from scratch to learn how GPUs work.
 
 | Status | Modules |
 |--------|---------|
-| Built and tested | ALU, register file, PC, decoder, fetcher, LSU, scheduler, core, memory controller |
-| Not built yet | Device control register, dispatcher, cache, `gpu.sv` top level |
+| Built and tested | ALU, register file, PC, decoder, fetcher, LSU, scheduler, core, memory controller, dispatcher |
+| Not built yet | Device control register, cache, `gpu.sv` top level |
 
 The component descriptions below explain how each block works in real GPUs.
 Where mav-gpu deliberately does something simpler, a **In mav-gpu** note says so.
@@ -111,7 +111,7 @@ FETCH --> DECODE --> REQUEST --> WAIT --> EXECUTE --> UPDATE
 
 **Real use case:** With 64 threads and 2 cores (4 threads each), the dispatcher creates 16 blocks of 4 threads. It assigns blocks 0-7 to Core 0 and blocks 8-15 to Core 1, keeping both cores equally busy.
 
-**In mav-gpu:** not built yet. The core already exposes the handshake the dispatcher will use: `start`, `block_id`, `thread_count` in, `done` out.
+**In mav-gpu:** `dispatcher.sv` hands blocks out dynamically rather than in fixed halves. Whichever core finishes first gets the next block. A finished core is reset for one cycle before taking a new block (its scheduler stays in DONE until reset). See `src/dispatcher.md`.
 
 ---
 
