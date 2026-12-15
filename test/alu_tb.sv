@@ -45,7 +45,7 @@ module alu_tb;
     // Task to check result
     task check_result;
         input [7:0] expected;
-        input [255:0] test_name;  // String for test name
+        input [511:0] test_name;  // String for test name
         begin
             if (alu_out === expected) begin
                 $display("[PASS] %s: got %d", test_name, alu_out);
