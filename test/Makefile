@@ -26,6 +26,10 @@ CONTROLLER_SRC = $(SRC_DIR)/controller.sv
 CONTROLLER_TB  = $(TEST_DIR)/controller_tb.sv
 DISPATCHER_SRC = $(SRC_DIR)/dispatcher.sv
 DISPATCHER_TB  = $(TEST_DIR)/dispatcher_tb.sv
+DCR_SRC        = $(SRC_DIR)/dcr.sv
+DCR_TB         = $(TEST_DIR)/dcr_tb.sv
+GPU_SRC        = $(SRC_DIR)/gpu.sv $(SRC_DIR)/dcr.sv $(SRC_DIR)/dispatcher.sv $(SRC_DIR)/controller.sv $(CORE_SRC)
+GPU_TB         = $(TEST_DIR)/gpu_tb.sv
 
 # Output files
 ALU_OUT       = alu_tb.vvp
@@ -48,6 +52,10 @@ CONTROLLER_OUT = controller_tb.vvp
 CONTROLLER_VCD = controller_tb.vcd
 DISPATCHER_OUT = dispatcher_tb.vvp
 DISPATCHER_VCD = dispatcher_tb.vcd
+DCR_OUT        = dcr_tb.vvp
+DCR_VCD        = dcr_tb.vcd
+GPU_OUT        = gpu_tb.vvp
+GPU_VCD        = gpu_tb.vcd
 
 # Compiler flags
 IVERILOG = iverilog
@@ -55,7 +63,7 @@ IVFLAGS  = -g2012 -Wall
 VVP      = vvp
 
 # Default target - run all testbenches
-all: alu decoder registers pc fetcher lsu scheduler core controller dispatcher
+all: alu decoder registers pc fetcher lsu scheduler core controller dispatcher dcr gpu
 
 # Compile and run ALU testbench
 alu: $(ALU_OUT)
@@ -127,6 +135,20 @@ dispatcher: $(DISPATCHER_OUT)
 $(DISPATCHER_OUT): $(DISPATCHER_SRC) $(DISPATCHER_TB)
 	$(IVERILOG) $(IVFLAGS) -o $(DISPATCHER_OUT) $(DISPATCHER_TB) $(DISPATCHER_SRC)
 
+# Compile and run device control register testbench
+dcr: $(DCR_OUT)
+	$(VVP) $(DCR_OUT)
+
+$(DCR_OUT): $(DCR_SRC) $(DCR_TB)
+	$(IVERILOG) $(IVFLAGS) -o $(DCR_OUT) $(DCR_TB) $(DCR_SRC)
+
+# Compile and run full GPU testbench (vector add kernel end to end)
+gpu: $(GPU_OUT)
+	$(VVP) $(GPU_OUT)
+
+$(GPU_OUT): $(GPU_SRC) $(GPU_TB)
+	$(IVERILOG) $(IVFLAGS) -o $(GPU_OUT) $(GPU_TB) $(GPU_SRC)
+
 # View waveforms (requires GTKWave)
 waves-alu: $(ALU_VCD)
 	gtkwave $(ALU_VCD) &
@@ -158,6 +180,12 @@ waves-controller: $(CONTROLLER_VCD)
 waves-dispatcher: $(DISPATCHER_VCD)
 	gtkwave $(DISPATCHER_VCD) &
 
+waves-dcr: $(DCR_VCD)
+	gtkwave $(DCR_VCD) &
+
+waves-gpu: $(GPU_VCD)
+	gtkwave $(GPU_VCD) &
+
 # Clean build artifacts
 clean:
 	rm -f *.vvp *.vcd
@@ -176,6 +204,8 @@ help:
 	@echo "  core            - Compile and run core integration testbench"
 	@echo "  controller      - Compile and run memory controller testbench"
 	@echo "  dispatcher      - Compile and run dispatcher testbench"
+	@echo "  dcr             - Compile and run device control register testbench"
+	@echo "  gpu             - Compile and run full GPU testbench (vector add)"
 	@echo "  waves-alu       - Open ALU waveform viewer (requires GTKWave)"
 	@echo "  waves-decoder   - Open decoder waveform viewer (requires GTKWave)"
 	@echo "  waves-registers - Open register file waveform viewer (requires GTKWave)"
@@ -186,7 +216,9 @@ help:
 	@echo "  waves-core      - Open core waveform viewer (requires GTKWave)"
 	@echo "  waves-controller - Open controller waveform viewer (requires GTKWave)"
 	@echo "  waves-dispatcher - Open dispatcher waveform viewer (requires GTKWave)"
+	@echo "  waves-dcr       - Open DCR waveform viewer (requires GTKWave)"
+	@echo "  waves-gpu       - Open GPU waveform viewer (requires GTKWave)"
 	@echo "  clean           - Remove build artifacts"
 	@echo "  help            - Show this help message"
 
-.PHONY: all alu decoder registers pc fetcher lsu scheduler core controller dispatcher waves-alu waves-decoder waves-registers waves-pc waves-fetcher waves-lsu waves-scheduler waves-core waves-controller waves-dispatcher clean help
+.PHONY: all alu decoder registers pc fetcher lsu scheduler core controller dispatcher dcr gpu waves-alu waves-decoder waves-registers waves-pc waves-fetcher waves-lsu waves-scheduler waves-core waves-controller waves-dispatcher waves-dcr waves-gpu clean help

@@ -63,8 +63,10 @@ A minimal GPU in Verilog, built from scratch to learn how GPUs work.
 
 | Status | Modules |
 |--------|---------|
-| Built and tested | ALU, register file, PC, decoder, fetcher, LSU, scheduler, core, memory controller, dispatcher |
-| Not built yet | Device control register, cache, `gpu.sv` top level |
+| Built and tested | ALU, register file, PC, decoder, fetcher, LSU, scheduler, core, memory controller, dispatcher, device control register, `gpu.sv` top level |
+| Not built yet | Cache (optional) |
+
+The full GPU runs a vector-add kernel end to end in `test/gpu_tb.sv`.
 
 The component descriptions below explain how each block works in real GPUs.
 Where mav-gpu deliberately does something simpler, a **In mav-gpu** note says so.
@@ -93,7 +95,7 @@ FETCH --> DECODE --> REQUEST --> WAIT --> EXECUTE --> UPDATE
 
 **Real use case:** Before running a shader on 64 pixels, the CPU writes `64` to the thread_count register. The GPU reads this value and knows to spawn 64 threads, one per pixel.
 
-**In mav-gpu:** not built yet.
+**In mav-gpu:** `dcr.sv` holds one 8-bit `thread_count` (so at most 255 threads). Writes are ignored while a kernel is running. See `src/dcr.md`.
 
 ---
 
