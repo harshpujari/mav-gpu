@@ -8,11 +8,12 @@
 8. [x] core.sv       → Test: run single instruction (full + partial block)
 9. [x] controller.sv → Test: handle memory requests
 10. [x] dispatcher.sv → Test: distribute blocks
-11. [ ] gpu.sv        → Test: run full kernel
+11. [x] gpu.sv        → Test: run full kernel (vector add, + dcr.sv)
 
 Later (optional): cache between the cores and the memory controllers.
 
 What's happening RN ?
-Steps 1-10 done, every module has a passing testbench (`cd test && make`).
-Next: device control register (holds thread_count), then wire everything
-together in gpu.sv.
+All 11 steps done: the full GPU runs a vector-add kernel end to end
+(`cd test && make gpu`), and every module has a passing testbench (`make`).
+Ideas for next: a kernel with a loop + branch (e.g. matrix multiply),
+the optional cache, or a tiny assembler so kernels aren't hand-encoded hex.

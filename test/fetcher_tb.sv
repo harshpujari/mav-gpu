@@ -75,7 +75,7 @@ module fetcher_tb;
     task check_signal;
         input integer actual;
         input integer expected;
-        input [255:0] label;
+        input [511:0] label;
         begin
             if (actual === expected) begin
                 $display("[PASS] %s", label);

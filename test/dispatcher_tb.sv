@@ -86,7 +86,7 @@ module dispatcher_tb;
     task check_signal;
         input integer actual;
         input integer expected;
-        input [255:0] label;
+        input [511:0] label;
         begin
             if (actual === expected) begin
                 $display("[PASS] %s", label);
@@ -144,7 +144,7 @@ module dispatcher_tb;
             end
             check_signal(ok, 1, "each block launched exactly once");
             check_signal(total_launches, expected_blocks, "total launches");
-            check_signal(thread_sum, n, "thread counts add up to kernel size");
+            check_signal(thread_sum, n, "thread counts sum to kernel size");
 
             // Cores end parked in reset with start low
             ok = 1;
