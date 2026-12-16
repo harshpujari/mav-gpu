@@ -132,7 +132,7 @@ module core_tb;
     task check_signal;
         input integer actual;
         input integer expected;
-        input [255:0] label;
+        input [511:0] label;
         begin
             if (actual === expected) begin
                 $display("[PASS] %s", label);
@@ -225,7 +225,7 @@ module core_tb;
         check_signal(data_mem[0], 8, "partial: thread 0 wrote 8");
         check_signal(data_mem[1], 8, "partial: thread 1 wrote 8");
         check_signal(data_mem[2], 8, "partial: thread 2 wrote 8");
-        check_signal(data_mem[3], 0, "partial: masked thread 3 untouched");
+        check_signal(data_mem[3], 0, "partial: masked lane 3 untouched");
 
         // ==========================================
         // Summary
